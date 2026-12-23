@@ -236,7 +236,7 @@ export const Fit = {
   // ----- heads ---
   hair(g, c = '#4a2f1b', style = 'short') {
     g.bone(B.head); pc(g, c, { rough: .7 });
-    if (style === 'bald') return;
+    if (style === 'bald') return; if (style === 'under') { g.shell([[1.78, .168, .175], [1.66, .17, .172, 0, -.006], [1.55, .145, .14, 0, -.03]], { seg: 14, arc: [1.25, TAU - 1.25], t: .02 }); return; }
     g.shell(headShell(.015, 1.70), { seg: 16, arc: [FACE + .1, TAU - FACE - .1] }); g.shell(headShell(.02, 1.775), { seg: 16 });
     if (style === 'short') { g.shell(headShell(.013, 1.60).slice(0, 4), { seg: 12, arc: [1.7, TAU - 1.7] }); for (let i = 0; i < 5; i++) g.ball(-.08 + i * .04, 1.80, .122 - Math.abs(i - 2) * .008, .032, .03, .03, { seg: 6, rows: 4 }); }
     if (style === 'long') { g.shell([[1.80, .16, .17, 0, -.01], [1.6, .175, .17, 0, -.02], [1.42, .17, .15, 0, -.04], [1.34, .13, .1, 0, -.07]], { seg: 14, arc: [1.15, TAU - 1.15], t: .035 }); g.ball(.05, 1.80, .115, .07, .035, .04, { seg: 7, rows: 4 }); }

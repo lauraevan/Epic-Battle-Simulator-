@@ -38,7 +38,7 @@ for (const l of LEVELS) { l.cost = armyCost(l.enemy); l.budget = Math.round(l.co
 export const levelUnits = l => l.enemy.flatMap(e => formation(...e));
 
 export function wave(n, seed = Math.random() * 1e9) { // survival opponent for round n
-  const r = rng(seed), fac = ['rome', 'medieval', 'viking', 'east', 'powder', 'modern', 'legends'], boss = n % 5 === 0; let gold = 320 + n * 210 + n * n * 26; const themes = [fac[r() * fac.length | 0], fac[r() * fac.length | 0]]; if (n > 5) themes.push('vehicles'); const out = {}; const cap = 90 + n * (boss ? 240 : 125);
+  const r = rng(seed), fac = ['rome', 'medieval', 'viking', 'east', 'powder', 'modern', 'legends', 'ancient', 'west', 'future'], boss = n % 5 === 0; let gold = 320 + n * 210 + n * n * 26; const themes = [fac[r() * fac.length | 0], fac[r() * fac.length | 0]]; if (n > 5) themes.push('vehicles'); const out = {}; const cap = 90 + n * (boss ? 240 : 125);
   const pool = UNITS.filter(u => themes.includes(u.faction) && u.cost <= cap && !u.support); if (boss) { const b = UNITS.filter(u => u.cost <= gold * .75 && u.cost >= gold * .25 && u.cost > 380).sort(() => r() - .5)[0]; if (b) { out[b.id] = 1; gold -= b.cost; } } for (let k = 0; k < 200 && gold > 35 && pool.length; k++) { const u = pool[r() * pool.length | 0]; if (u.cost > gold) continue; const c = Math.min(Math.floor(gold / u.cost), 1 + (r() * 5 | 0)); out[u.id] = (out[u.id] || 0) + c; gold -= c * u.cost; }
   let far = 26; const near = 13, list = []; for (const [id, c] of Object.entries(out)) { const u = byId[id]; const x = u.ranged || u.fly ? (far += 4) : near + r() * 8; list.push(...formation(id, Math.min(c, 40), Math.min(x, 50), (r() - .5) * 16, Math.ceil(c / 12))); } return { units: list, boss, themes };
 }

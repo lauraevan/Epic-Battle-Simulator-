@@ -255,7 +255,9 @@ export function poseQuad(u, dt) {
 }
 
 // ---------------------------------------------------------- simulation ----
-const GRAV = -20;
+let GRAV = -20;
+export const Rules = { grav: 1, head: 1 }; // sandbox knobs: gravity scale, head size
+export const setRules = (grav = 1, head = 1) => { Rules.grav = grav; Rules.head = head; GRAV = -20 * grav; };
 export function snapPose(u) { u.X.set(u.T); u.V.fill(0); }
 export function stepBody(u, dt, ground) {
   const { X, V, T } = u, n0 = u.type.human ? 0 : 20, n1 = u.quad ? 34 : 20, limp = u.limp, s = u.s, dxr = u.x - u.px, dyr = u.y - u.py, dzr = u.z - u.pz;
@@ -305,7 +307,7 @@ export function writeBones(R, u) {
     const sx = X[9] - X[12], syy = X[10] - X[13], sz = X[11] - X[14]; frameYX(Rc, ux, uy, uz, sx, syy, sz); put(1, Rc, s, X[3], X[4], X[5], J.chest);
     const lk = u.limp >= 1 ? 0 : 1; // living heads look where the unit looks
     frameYX(Rh, X[6] - X[3], X[7] - X[4], X[8] - X[5], sx * (1 - lk) + Ry[0] * lk, syy * (1 - lk), sz * (1 - lk) + Ry[6] * lk);
-    if (lk) { Rpit(Rx, -clamp(u.pitch, -.6, .6) * .7); mul(R1, Rh, Rx); put(2, R1, s, X[6], X[7], X[8], J.head); } else put(2, Rh, s, X[6], X[7], X[8], J.head);
+    if (lk) { Rpit(Rx, -clamp(u.pitch, -.6, .6) * .7); mul(R1, Rh, Rx); put(2, R1, s * Rules.head, X[6], X[7], X[8], J.head); } else put(2, Rh, s * Rules.head, X[6], X[7], X[8], J.head);
     const limb = (b0, b1, p0, p1, p2, d0, d1, par, r0, r1) => { swing(R1, par, d0, X[p1 * 3] - X[p0 * 3], X[p1 * 3 + 1] - X[p0 * 3 + 1], X[p1 * 3 + 2] - X[p0 * 3 + 2]); put(b0, R1, s, X[p0 * 3], X[p0 * 3 + 1], X[p0 * 3 + 2], r0); swing(R2, R1, d1, X[p2 * 3] - X[p1 * 3], X[p2 * 3 + 1] - X[p1 * 3 + 1], X[p2 * 3 + 2] - X[p1 * 3 + 2]); put(b1, R2, s, X[p1 * 3], X[p1 * 3 + 1], X[p1 * 3 + 2], r1); };
     limb(3, 5, 3, 5, 7, D.uaL, D.faL, Rc, J.shL, J.elL); limb(4, 6, 4, 6, 8, D.uaR, D.faR, Rc, J.shR, J.elR);
     limb(7, 9, 9, 11, 13, D.thL, D.snL, Rp, J.hipL, J.knL); if (u.limp < 1) { Rpit(Rx, u.footP[0]); mul(R2, Ry, Rx); } put(11, R2, s, X[39], X[40], X[41], J.ftL);
@@ -354,6 +356,7 @@ function writeMachine(u) {
   }
   const { o, tp, bp } = machineFrames(u); put(16, Hm, s, o[0], o[1], o[2], ORI); put(17, Tm, s, tp[0], tp[1], tp[2], I.turret); put(18, Bm, s, bp[0], bp[1], bp[2], I.barrel);
   I.wheels.forEach(([y, z, r], i) => { mul(Wm, Hm, Rpit(Rx, m.roll / Math.max(r, .1))); const p = app(Hm, s, o, [0, y, z]); p[1] += m.susp ? 0 : 0; put(19 + i, Wm, s, p[0], p[1], p[2], [0, y, z]); });
+  if (u.type.machine === 'dragon') { const f = Math.sin(m.spin), a = .12 + f * .62; for (const [b, k, p] of [[28, a, I.extra], [29, -a, I.tail]]) { const c = Math.cos(k), q = Math.sin(k); Rx.set([c, -q, 0, q, c, 0, 0, 0, 1]); mul(Wm, Hm, Rx); const w = app(Hm, s, o, p); w[1] -= f * .12; put(b, Wm, s, ...w, p); } return; }
   if (I.extra) { if (m.hideX) zero(28); else if (u.type.machine === 'catapult') { mul(Wm, Hm, Rpit(Rx, m.arm)); put(28, Wm, s, ...app(Hm, s, o, I.extra), I.extra); } else if (u.type.machine === 'ballista') put(28, Bm, s, bp[0], bp[1], bp[2], I.barrel); else { mul(Wm, Hm, Ryaw(Rt, m.spin)); put(28, Wm, s, ...app(Hm, s, o, I.extra), I.extra); } }
   if (I.tail) { if (u.type.machine === 'heli') Rpit(Rx, m.spin * 1.4); else { const c = Math.cos(m.spin), q = Math.sin(m.spin); Rx.set([c, -q, 0, q, c, 0, 0, 0, 1]); } mul(Wm, Hm, Rx); put(29, Wm, s, ...app(Hm, s, o, I.tail), I.tail); }
 }
