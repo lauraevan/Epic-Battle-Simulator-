@@ -5,7 +5,7 @@ import { pc } from './human.js';
 import { Gear } from './gear.js';
 import { MInfo } from './machines.js';
 import { byId } from './units.js';
-import { newBody, newMachine, poseUnit, snapPose, stepBody, writeBones, impulse, muzzle, machineFrames, hullPoint, P as J } from './rig.js';
+import { newBody, newMachine, poseUnit, snapPose, stepBody, writeBones, shiftBones, impulse, muzzle, machineFrames, hullPoint, P as J, CAP } from './rig.js';
 import { FIELD, propMaterial } from './world.js';
 import { K } from './fx.js';
 
@@ -26,11 +26,12 @@ const Models = {
   rocket: g => { pc(g, '#e6e2d6'); g.cyl(0, 0, 0, .05, .05, .55, { axis: 'z', seg: 9 }); pc(g, '#c0392b'); g.cyl(0, 0, .36, .05, .004, .18, { axis: 'z', seg: 9 }); pc(g, '#3a3d42'); for (let i = 0; i < 4; i++) { g.push(0, 0, -.22, 0, 0, i * TAU / 4); g.box(0, .08, 0, .012, .1, .14, .003); g.pop(); } }, bolt: g => { pc(g, '#c9a26b'); g.cyl(0, 0, 0, .032, .032, 1.5, { axis: 'z', seg: 7 }); pc(g, 'M#cfd6de'); g.cyl(0, 0, .86, .075, .003, .26, { axis: 'z', seg: 6 }); pc(g, '#c0392b'); g.box(0, 0, -.6, .2, .012, .3, .003); g.box(0, 0, -.6, .012, .2, .3, .003); }, bombA: g => { pc(g, '#3f4a2c'); g.tube([[0, 0, -.35], [0, 0, -.1], [0, 0, .2], [0, 0, .38]], [.05, .13, .13, .01], { seg: 10 }); pc(g, '#33373d'); g.box(0, 0, -.38, .26, .02, .16, .004); g.box(0, 0, -.38, .02, .26, .16, .004); },
 };
 
+const PMAX = 900;
 export class Battle {
   constructor({ scene, world, fx, audio, renderer }) {
     this.world = world; this.fx = fx; this.sfx = audio; this.ur = renderer; this.units = []; this.live = [[], []]; this.proj = []; this.stuck = []; this.running = false; this.over = false; this.time = 0; this.mods = [{}, {}]; this.later = []; this.stats = this.newStats(); this.grid = new Map(); this.ground = (x, z) => world.height(x, z);
-    this.im = {}; const mat = propMaterial(); for (const k in Models) { const g = new Geo(); Models[k](g); const m = new THREE.InstancedMesh(g.build(), mat, 420); m.count = 0; m.visible = false; m.castShadow = true; m.frustumCulled = false; scene.add(m); this.im[k] = m; }
-    const bg = new THREE.CircleGeometry(1, 14); bg.rotateX(-Math.PI / 2); this.blobs = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: '#0a0f05', transparent: true, opacity: .26, depthWrite: false }), 770); this.blobs.frustumCulled = false; this.blobs.count = 0; this.blobs.visible = false; scene.add(this.blobs);
+    this.im = {}; const mat = propMaterial(); for (const k in Models) { const g = new Geo(); Models[k](g); const m = new THREE.InstancedMesh(g.build(), mat, PMAX); m.count = 0; m.visible = false; m.castShadow = true; m.frustumCulled = false; scene.add(m); this.im[k] = m; }
+    const bg = new THREE.CircleGeometry(1, 14); bg.rotateX(-Math.PI / 2); this.blobs = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: '#0a0f05', transparent: true, opacity: .26, depthWrite: false }), CAP); this.blobs.frustumCulled = false; this.blobs.count = 0; this.blobs.visible = false; scene.add(this.blobs);
     world.onThud = p => { fx.dust(p.x + Math.sin(p.dir) * 2.5, p.y, p.z + Math.cos(p.dir) * 2.5, '#8d7b5c', 2, 10); audio.play('thud', p.x, p.y, p.z, .7); };
   }
   newStats() { return { kills: [0, 0], lost: [0, 0], lostCost: [0, 0], dmg: [0, 0], shots: 0 }; }
@@ -39,7 +40,7 @@ export class Battle {
     const type = byId[id], y = this.ground(x, z) + (type.fly || 0), u = newBody(type, x, y, z, yaw, TEAM[team]); const m = this.mods[team];
     Object.assign(u, { team, hp: type.hp * (m.hp || 1), maxhp: type.hp * (m.hp || 1), alive: true, target: null, rt: R() * .4, cdT: R() * Math.min(type.cd, 1.5), burst: 0, burstT: 0, stun: 0, burn: 0, passT: 0, kills: 0, dmgDone: 0, cxT: 0, svT: 4, svN: 0, sideT: R() * 2, speedMul: 1, sleep: false, deadT: 0, footT: 0, inv: 0, hx: 0, hz: 0, strafe: R() < .5 ? 1 : -1, player: null, didHit: false, hideW: false, rage: 0 });
     if (type.machine) { newMachine(u, MInfo[type.machine]); this.tilt(u, 1); }
-    if (!this.ur.free.length) { const i = this.units.findIndex(c => !c.alive); if (i < 0) return null; this.ur.remove(this.units[i]); this.units.splice(i, 1); }
+    if (!this.ur.free.length && this.ur.cap >= CAP) { const i = this.units.findIndex(c => !c.alive); if (i < 0) return null; this.ur.remove(this.units[i]); this.units.splice(i, 1); }
     if (!this.ur.add(u)) return null; for (let i = 0; i < 2; i++) poseUnit(u, 0); snapPose(u); writeBones(this.ur, u); this.units.push(u); this.live[team].push(u); return u;
   }
   despawn(u) { this.ur.remove(u); this.units.splice(this.units.indexOf(u), 1); const l = this.live[u.team], i = l.indexOf(u); if (i >= 0) l.splice(i, 1); }
@@ -48,13 +49,14 @@ export class Battle {
 
   // ------------------------------------------------------------- frame ----
   update(dt) {
-    const n = Math.min(4, Math.max(1, Math.ceil(dt / .0185))), h = dt / n;
-    if (dt > 0) for (let i = 0; i < n; i++) this.step(h); if (dt > 0) this.drawTracers(); this.drawProj(); this.ur.sync();
+    // Crowds trade precision for speed: bigger steps, and bodies far from the camera re-pose every few steps.
+    const N = this.live[0].length + this.live[1].length, crowd = N > 600, n = Math.min(crowd ? 2 : 4, Math.max(1, Math.ceil(dt / (crowd ? .034 : .0185)))), h = dt / n; this.skip = N < 350 ? 1 : N < 700 ? 2 : N < 1200 ? 3 : 4; this.ur.lodDist = N > 1000 ? 16 : N > 400 ? 22 : 30;
+    if (dt > 0) for (let i = 0; i < n; i++) this.step(h); if (dt > 0) this.drawTracers(); this.drawProj(); this.ur.sync(this.eye);
   }
   step(dt) {
-    this.time += this.running ? dt : 0; const g = this.grid; g.clear(); for (const t of this.live) for (const u of t) if (!u.type.fly) { const k = (u.x / 4 | 0) * 1000 + (u.z / 4 | 0); let c = g.get(k); if (!c) g.set(k, c = []); c.push(u); }
+    this.time += this.running ? dt : 0; this.tickN = (this.tickN || 0) + 1; const g = this.grid; g.clear(); this.flyers = []; for (const t of this.live) for (const u of t) if (u.type.fly) this.flyers.push(u); else { const k = (u.x / 4 | 0) * 1000 + (u.z / 4 | 0); let c = g.get(k); if (!c) g.set(k, c = []); c.push(u); }
     for (let i = this.later.length; i--;) { const l = this.later[i]; if ((l.t -= dt) <= 0) { this.later.splice(i, 1); l.f(); } }
-    for (let i = 0; i < this.units.length; i++) { const u = this.units[i]; u.t += dt; u.px = u.x; u.py = u.y; u.pz = u.z; if (u.alive) this.live1(u, dt); else this.dead1(u, dt); }
+    for (let i = 0; i < this.units.length; i++) { const u = this.units[i]; u.t += dt; if (!u.lag) { u.px = u.x; u.py = u.y; u.pz = u.z; } if (u.alive) this.live1(u, dt); else this.dead1(u, dt); }
     this.stepProj(dt);
     if (this.running && !this.over) { const a = this.live[0].length, b = this.live[1].length; if (!a || !b) this.finish(a ? 0 : b ? 1 : 1); else if (this.time > 240) { const v = t => this.live[t].reduce((s, u) => s + u.type.cost * u.hp / u.maxhp, 0); this.finish(v(0) >= v(1) ? 0 : 1); } }
   }
@@ -62,7 +64,7 @@ export class Battle {
     u.deadT += dt; u.flash = Math.max(0, u.flash - dt * 6); if (u.sleep) { if (u.char > 0 && u.type.machine && u.deadT < 26 && R() < dt * 9 * this.fx.amount) this.fx.fire(u.x + rr(-.8, .8), this.ground(u.x, u.z) + rr(.4, 1.3), u.z + rr(-.8, .8), 1.1 * Math.max(.4, 1 - u.deadT / 26)); return; }
     if (u.type.human || u.quad) { u.limp = 1; stepBody(u, dt, this.ground); }
     let mv = false; if (u.mach?.pieces) mv = this.stepPieces(u, dt); if (u.burn > 0) { u.burn -= dt; if (R() < dt * 14) this.fx.fire(u.X[3], u.X[4], u.X[5], .5); u.char = Math.min(.85, u.char + dt * .5); }
-    if (u.deadT > 1.2 && !mv && (u.energy < .05 || u.deadT > 7)) { u.sleep = true; u.glow = 0; } writeBones(this.ur, u);
+    if (u.deadT > 1.2 && !mv && (u.energy < .05 || u.deadT > (this.skip > 1 ? 3 : 7))) { u.sleep = true; u.glow = 0; } writeBones(this.ur, u);
   }
   stepPieces(u, dt) {
     let mv = false; const q = new THREE.Quaternion(), ax = V3(); for (const p of u.mach.pieces) { if (p.rest) continue; p.vy -= 19 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; const w = Math.hypot(p.wx, p.wy, p.wz); if (w > .01) p.q.premultiply(q.setFromAxisAngle(ax.set(p.wx / w, p.wy / w, p.wz / w), w * dt)); const g = this.ground(p.x, p.z) + p.rad;
@@ -74,13 +76,13 @@ export class Battle {
     const ty = u.type, m = this.mods[u.team], w = this.world; u.flash = Math.max(0, u.flash - dt * 6); u.recoil *= Math.exp(-9 * dt); u.inv = Math.max(0, u.inv - dt); u.rage = Math.max(0, u.rage - dt); u.glow = Math.max(0, u.glow - dt * 2);
     if (u.burn > 0) { u.burn -= dt; u.glow = .35; if (R() < dt * 12) this.fx.fire(u.x + rr(-.2, .2), u.y + rr(.3, 1.4) * u.s, u.z + rr(-.2, .2), .5 * Math.sqrt(u.s)); u.hp -= 14 * dt; if (u.hp <= 0) return this.kill(u, u.burnBy, 0, 1, 0); }
     if (u.stun > 0) { // knocked down: pure ragdoll, then climb back up
-      u.stun -= dt; u.limp = 1; stepBody(u, dt, this.ground); u.x = u.px = u.X[0]; u.z = u.pz = u.X[2]; u.y = u.py = this.ground(u.x, u.z); u.vx = u.vz = 0; if (u.quad) { u.x = u.px = (u.X[60] + u.X[63]) / 2; u.z = u.pz = (u.X[61 + 1] + u.X[64 + 1]) / 2; } u.atk = -1; if (u.stun <= 0) { u.limp = .96; } writeBones(this.ur, u); return;
+      u.stun -= dt; u.lag = 0; u.limp = 1; stepBody(u, dt, this.ground); u.x = u.px = u.X[0]; u.z = u.pz = u.X[2]; u.y = u.py = this.ground(u.x, u.z); u.vx = u.vz = 0; if (u.quad) { u.x = u.px = (u.X[60] + u.X[63]) / 2; u.z = u.pz = (u.X[61 + 1] + u.X[64 + 1]) / 2; } u.atk = -1; if (u.stun <= 0) { u.limp = .96; } writeBones(this.ur, u); return;
     }
     if (u.limp > 0) u.limp = Math.max(0, u.limp - dt * 1.7);
     u.cdT -= dt * (u.rage > 0 ? 1.5 : 1) * (m.rate || 1); u.cheer = lerp(u.cheer, this.over && this.winner === u.team && !u.player ? 1 : 0, Math.min(1, dt * 5));
     let dx = 0, dz = 0, want = 0, face = null, inR = false, T = null;
     if (this.running && u.limp < .5) {
-      if (u.player) T = this.drive(u, dt); else if (!this.over) { u.rt -= dt; if (u.rt <= 0 || !u.target || !u.target.alive || (ty.support && u.target.hp >= u.target.maxhp)) { u.target = this.pick(u); u.rt = rr(.35, .8); } T = u.target; }
+      if (u.player) T = this.drive(u, dt); else if (!this.over) { u.rt -= dt; if (u.rt <= 0 || !u.target || !u.target.alive || (ty.support && u.target.hp >= u.target.maxhp)) { u.target = this.pick(u); u.rt = rr(.35, .8) * (this.skip > 2 ? this.skip * .7 : 1); } T = u.target; }
     }
     if (u.player) { ({ dx, dz, want } = u.player); inR = u.player.fire || u.player.aim; face = ty.fly || ty.vehicle ? null : u.player.yaw; }
     else if (T) {
@@ -97,7 +99,8 @@ export class Battle {
     if (!ty.fly) u.y = this.ground(u.x, u.z); if (u.mach) this.machine(u, T, inR, dt);
     // footsteps
     const sp = Math.hypot(u.vx, u.vz); if (!ty.machine && sp > 2.4 && (u.footT -= dt * sp) < 0) { u.footT = ty.mount ? 2.2 : 3.2; if (u.s > 2 || ty.mount || R() < .3) this.fx.dust(u.x, u.y, u.z, this.world.map.g[2], u.s > 2 ? 2 : ty.mount ? .9 : .5, u.s > 2 ? 5 : 1); if (u.s > 2 || ty.mount?.kind === 'elephant') { this.sfx.play('step', u.x, u.y, u.z, .8); this.fx.shake = Math.max(this.fx.shake, .07); } }
-    poseUnit(u, dt); if (ty.human || u.quad) stepBody(u, dt, this.ground); writeBones(this.ur, u);
+    const e = this.eye; u.lag = Math.min(.07, (u.lag || 0) + dt); if (this.skip > 1 && (this.tickN + u.slot) % this.skip && !u.player && u.limp <= 0 && e && (u.x - e.x) ** 2 + (u.y - e.y) ** 2 + (u.z - e.z) ** 2 > 330) { shiftBones(this.ur, u, u.x - u.bx, u.y - u.by, u.z - u.bz); u.bx = u.x; u.by = u.y; u.bz = u.z; return; }
+    dt = u.lag; u.lag = 0; u.bx = u.x; u.by = u.y; u.bz = u.z; poseUnit(u, dt); if (ty.human || u.quad) stepBody(u, dt, this.ground); writeBones(this.ur, u);
     if (u.atk > .36 && u.atk < .74 && !ty.ranged && ty.human && !ty.machine) { this.tip(u, tv); const t = u.trail; if (t && u.atk > t[3]) { const ex = tv.x - t[0], ey = tv.y - t[1], ez = tv.z - t[2], l = Math.hypot(ex, ey, ez); if (l > .05 && l < 3) { const w = .045 * u.s; this.fx.add(K.spark, t[0] + ex / 2, t[1] + ey / 2, t[2] + ez / 2, ex / l * .001, ey / l * .001, ez / l * .001, .13, w, w * .3, u.rage > 0 ? [2.4, 1.2, .4] : [1.1, 1.15, 1.25], .55, { st: l / w * .6, fi: 0 }); } } u.trail = [tv.x, tv.y, tv.z, u.atk]; } else u.trail = null;
   }
   pick(u) {
@@ -107,8 +110,9 @@ export class Battle {
   move(u, dx, dz, want, face, dt) {
     const ty = u.type, m = this.mods[u.team]; let sp = ty.speed * (m.speed || 1) * (u.rage > 0 ? 1.12 : 1) * want * (u.limp > 0 ? .3 : 1); if (u.atk >= 0 && !ty.mount) sp *= .45; let ax = dx, az = dz;
     // separation + obstacles
-    let px = 0, pz = 0; const cx = u.x / 4 | 0, cz = u.z / 4 | 0, r0 = ty.radius; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const c = this.grid.get((cx + i) * 1000 + cz + j); if (!c) continue; for (const o of c) { if (o === u || !o.alive || o.stun > 0) continue; const ex = u.x - o.x, ez = u.z - o.z, rs = r0 + o.type.radius + (o.team !== u.team ? .4 : 0), d2 = ex * ex + ez * ez; if (d2 > rs * rs || d2 < 1e-6) continue; const d = Math.sqrt(d2), pen = rs - d, share = o.type.mass / (o.type.mass + ty.mass); if (ty.trample && o.team !== u.team && ty.mass > o.type.mass * 8 && Math.hypot(u.vx, u.vz) > 1.4) { this.trample(u, o); continue; } px += ex / d * pen * share; pz += ez / d * pen * share; } }
+    let px = 0, pz = 0; const fresh = this.skip < 2 || (this.tickN + u.slot) % Math.min(3, this.skip) === 0 || u.player; if (fresh) { const wx = ax, wz = az; const cx = u.x / 4 | 0, cz = u.z / 4 | 0, r0 = ty.radius; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const c = this.grid.get((cx + i) * 1000 + cz + j); if (!c) continue; for (const o of c) { if (o === u || !o.alive || o.stun > 0) continue; const ex = u.x - o.x, ez = u.z - o.z, rs = r0 + o.type.radius + (o.team !== u.team ? .4 : 0), d2 = ex * ex + ez * ez; if (d2 > rs * rs || d2 < 1e-6) continue; const d = Math.sqrt(d2), pen = rs - d, share = o.type.mass / (o.type.mass + ty.mass); if (ty.trample && o.team !== u.team && ty.mass > o.type.mass * 8 && Math.hypot(u.vx, u.vz) > 1.4) { this.trample(u, o); continue; } px += ex / d * pen * share; pz += ez / d * pen * share; } }
     for (const o of this.world.obstacles) { const ex = u.x - o.x, ez = u.z - o.z, rs = r0 + o.r, d2 = ex * ex + ez * ez; if (d2 < (rs + 1.3) ** 2) { const d = Math.sqrt(d2) || .01; if (ty.mass > 40 && o.p?.tree && d < rs) { this.world.fell(o.p, Math.atan2(-ex, -ez)); this.sfx.play('crack', o.x, u.y, o.z, .7); break; } if (d < rs) { px += ex / d * (rs - d); pz += ez / d * (rs - d); } if (want > 0 && ax * ex + az * ez < 0) { const s = (ax * ez - az * ex) > 0 ? 1 : -1, k = clamp((rs + 1.3 - d) / 1.3) * 1.3; ax += ez / d * s * k; az += -ex / d * s * k; } } }
+    u.sepX = px; u.sepZ = pz; u.avX = ax - wx; u.avZ = az - wz; } else { px = u.sepX || 0; pz = u.sepZ || 0; ax += u.avX || 0; az += u.avZ || 0; }
     { const l = Math.hypot(ax, az); if (l > 1e-3) { ax /= l; az /= l; } }
     if (ty.vehicle || ty.mount) { // steers like it has mass
       const heavy = ty.vehicle, back = want < 0, hd = Math.atan2(ax, az), turn = (heavy ? 1.7 : 3.6) * dt, spn = Math.hypot(u.vx, u.vz); let d = want && !back ? angd(hd, u.yaw) : face != null && !heavy ? angd(face, u.yaw) : 0; if (u.player && heavy) d = want ? angd(hd, u.yaw) : 0; u.yaw += clamp(d, -turn, turn); const f = Math.max(heavy ? .05 : .25, Math.cos(d)), tgt = sp * f; u.spd = lerp(u.spd || 0, tgt, 1 - Math.exp(-dt * (heavy ? 1.5 : 2.4))); u.vx = Math.sin(u.yaw) * u.spd; u.vz = Math.cos(u.yaw) * u.spd; u.turnV = d;
@@ -232,7 +236,8 @@ export class Battle {
     p.vy -= pj.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; const fx = this.fx;
     if (pj.flame) { const s = pj.flame; fx.add(K.fire, p.x, p.y, p.z, rr(-.4, .4), rr(-.4, .4), rr(-.4, .4), .22, .14 * s, .05 * s, '#fff', 1, { fi: 0 }); if (R() < (pj.small ? .35 : .8)) fx.add(K.smoke, ox, oy, oz, rr(-.4, .4), rr(-.1, .5), rr(-.4, .4), rr(.8, 1.7), .1 * s, .42 * s, '#cfcac0', .42, { wind: 1, fi: 0 }); } else if (pj.sm && R() < .4) fx.add(K.smoke, ox, oy, oz, 0, .2, 0, .6, .06, .2, '#cfcac0', .35, { fi: 0 });
     // units
-    const sx = p.x - ox, sy = p.y - oy, sz = p.z - oz, s2 = sx * sx + sz * sz || 1e-6; let best = null, bt = 2; if (!pj.fuse) for (const e of this.live[1 - p.team]) { if (p.hit?.includes(e)) continue; const ex = e.x - ox, ez = e.z - oz, r = e.type.radius * (e.type.vehicle ? 1 : .85) + (pj.r || .14) + (p.w.splash ? .15 : 0); const t = clamp((ex * sx + ez * sz) / s2), qx = ex - sx * t, qz = ez - sz * t; if (qx * qx + qz * qz > r * r) continue; const y = oy + sy * t, top = e.y + (e.type.machine ? e.mach.info.size[1] : e.type.mount ? e.type.height * 1.5 : 1.88 * e.s) + .1; if (y < e.y - (e.type.fly ? .5 : .3) || y > top) continue; if (e.stun > 0 && y > e.y + .7) continue; if (t < bt) { bt = t; best = e; } }
+    const sx = p.x - ox, sy = p.y - oy, sz = p.z - oz, s2 = sx * sx + sz * sz || 1e-6; let best = null, bt = 2; const near = NEAR; near.length = 0; if (!pj.fuse) { const M = 2.8, x0 = Math.min(ox, p.x) - M >> 0, x1 = Math.max(ox, p.x) + M, z0 = Math.min(oz, p.z) - M, z1 = Math.max(oz, p.z) + M; for (let i = x0 / 4 | 0; i <= (x1 / 4 | 0); i++) for (let j = z0 / 4 | 0; j <= (z1 / 4 | 0); j++) { const c = this.grid.get(i * 1000 + j); if (c) for (const e of c) near.push(e); } for (const e of this.flyers) near.push(e); }
+    for (const e of near) { if (e.team === p.team || !e.alive || p.hit?.includes(e)) continue; const ex = e.x - ox, ez = e.z - oz, r = e.type.radius * (e.type.vehicle ? 1 : .85) + (pj.r || .14) + (p.w.splash ? .15 : 0); const t = clamp((ex * sx + ez * sz) / s2), qx = ex - sx * t, qz = ez - sz * t; if (qx * qx + qz * qz > r * r) continue; const y = oy + sy * t, top = e.y + (e.type.machine ? e.mach.info.size[1] : e.type.mount ? e.type.height * 1.5 : 1.88 * e.s) + .1; if (y < e.y - (e.type.fly ? .5 : .3) || y > top) continue; if (e.stun > 0 && y > e.y + .7) continue; if (t < bt) { bt = t; best = e; } }
     if (best) { const x = ox + sx * bt, y = oy + sy * bt, z = oz + sz * bt; p.x = x; p.y = y; p.z = z; if (w.splash && !pj.pass) { this.boom(p, best); return false; } const l = Math.hypot(p.vx, p.vz) || 1, hy = (y - best.y) / (1.88 * best.s), head = !best.type.machine && hy > .8; this.damage(best, p.dmg * (head ? 1.6 : 1), p.u, pj.hit, p.vx / l, p.vz / l, w.knock || 2, clamp(hy)); if (pj.stick && !pj.pass && best.type.human && !best.type.machine && this.stuck.length < 260 && R() < .8) this.stick(p, best); if (pj.hit === 'arrow') this.sfx.play('stick', x, y, z, .4); (p.hit ||= []).push(best); p.dmg *= .75; if (--p.pass <= 0) { if (pj.pass && w.splash) this.boom(p); return false; } }
     // ground
     const g = this.ground(p.x, p.z); if (p.y < g) { p.y = g; if (pj.fuse) { if (p.t > 1.5 || p.b > 2) { this.boom(p); return false; } p.b = (p.b || 0) + 1; p.y = g + .1; p.vy = Math.abs(p.vy) * .35; p.vx *= .5; p.vz *= .5; return true; } if (w.splash && !pj.pass) { this.boom(p); return false; } if (w.proj === 'cannonball') { fx.dust(p.x, g, p.z, this.world.map.g[2], 1.6, 6); this.world.crater(p.x, p.z, 1.1, .5); p.b = (p.b || 0) + 1; if (p.b > 2) { this.boom(p); return false; } p.y = g + .15; p.vy = Math.abs(p.vy) * .5 + 1.6; p.vx *= .72; p.vz *= .72; this.sfx.play('thud', p.x, g, p.z, .5); return true; } if (pj.stick) { this.stick(p, null); this.sfx.play('stick', p.x, g, p.z, .15); } if (!pj.stick || R() < .3) fx.hit(p.x, g, p.z, 0, 0, this.world.map.g[2], 5); return false; }
@@ -244,10 +249,10 @@ export class Battle {
   stick(p, u) { const l = Math.hypot(p.vx, p.vy, p.vz) || 1, s = { m: p.pj.m, x: p.x, y: p.y, z: p.z, dx: p.vx / l, dy: p.vy / l, dz: p.vz / l, a: p.a, pj: p.pj, t: u ? 14 : 18, u: null }; if (u) { const at = [J.chest, J.pelvis, J.chest, J.head][R() * 4 | 0] * 3; s.u = u; s.at = at; s.yaw = u.yaw; const b = 1; s.ox = clamp(p.x - u.X[at], -.16, .16) * b - s.dx * .22; s.oy = clamp(p.y - u.X[at + 1], -.14, .14) - s.dy * .22; s.oz = clamp(p.z - u.X[at + 2], -.16, .16) - s.dz * .22; } else { s.x -= s.dx * .15; s.y -= s.dy * .15; s.z -= s.dz * .15; } this.stuck.push(s); if (this.stuck.length > 300) this.stuck.shift(); }
   drawTracers() { const fx = this.fx; for (const p of this.proj) { const { pj } = p; if (pj.tr) { const l = Math.hypot(p.vx, p.vy, p.vz), w = pj.w * 1.5, d = Math.min(pj.len * w, Math.hypot(p.x - p.ox, p.y - p.oy, p.z - p.oz) * .5 + .05), dx = p.vx / l, dy = p.vy / l, dz = p.vz / l; fx.now(K.spark, p.x - dx * d, p.y - dy * d, p.z - dz * d, w, pj.tr, 1, dx, dy, dz, d / w); } if (pj.trail) fx.add(K.smoke, p.x, p.y, p.z, 0, .1, 0, .7, .04, .1, '#ffffff', .3, { fi: 0 }); if (pj.orb) { fx.now(K.glow, p.x, p.y, p.z, .9, pj.orb, 1); fx.now(K.glow, p.x, p.y, p.z, .35, [8, 6, 3], 1); } if (pj.flame) fx.now(K.glow, p.x, p.y, p.z, .5 * pj.flame, [2.4, 1, .3], 1); } }
   drawBlobs() { // cheap contact shadows when shadow maps are off
-    const b = this.blobs; let n = 0; if (this.world.q === 'low') for (const u of this.units) { if (n >= 770 || u.mach?.pieces) continue; const x = u.alive || !u.type.human ? u.x : u.X[0], z = u.alive || !u.type.human ? u.z : u.X[2], r = u.type.radius * (u.type.vehicle ? 1.25 : 1.15), y = this.ground(x, z) + .05; b.setMatrixAt(n++, M1.makeScale(r, 1, r).setPosition(x, y, z)); } b.count = n; b.visible = n > 0; if (n) b.instanceMatrix.needsUpdate = true;
+    const b = this.blobs; let n = 0; if (this.world.q === 'low') for (const u of this.units) { if (n >= CAP || u.mach?.pieces) continue; const x = u.alive || !u.type.human ? u.x : u.X[0], z = u.alive || !u.type.human ? u.z : u.X[2], r = u.type.radius * (u.type.vehicle ? 1.25 : 1.15), y = this.ground(x, z) + .05; b.setMatrixAt(n++, M1.makeScale(r, 1, r).setPosition(x, y, z)); } b.count = n; b.visible = n > 0; if (n) b.instanceMatrix.needsUpdate = true;
   }
   drawProj() { this.drawBlobs();
-    const cnt = {}; for (const k in this.im) cnt[k] = 0; const put = (o, x, y, z, dx, dy, dz, pj, a) => { const im = this.im[o]; if (cnt[o] >= 420) return; Q1.setFromUnitVectors(Z1, V1.set(dx, dy, dz)); if (pj.spin) Q1.multiply(Q2.setFromAxisAngle(X1, a)); if (pj.spinY) Q1.multiply(Q2.setFromAxisAngle(Y1, a)); const s = pj.s || 1; im.setMatrixAt(cnt[o]++, M1.compose(V1.set(x, y, z), Q1, S1.set(s, s, s))); };
+    const cnt = {}; for (const k in this.im) cnt[k] = 0; const put = (o, x, y, z, dx, dy, dz, pj, a) => { const im = this.im[o]; if (cnt[o] >= PMAX) return; Q1.setFromUnitVectors(Z1, V1.set(dx, dy, dz)); if (pj.spin) Q1.multiply(Q2.setFromAxisAngle(X1, a)); if (pj.spinY) Q1.multiply(Q2.setFromAxisAngle(Y1, a)); const s = pj.s || 1; im.setMatrixAt(cnt[o]++, M1.compose(V1.set(x, y, z), Q1, S1.set(s, s, s))); };
     for (const p of this.proj) if (p.pj.m) { const l = Math.hypot(p.vx, p.vy, p.vz) || 1; put(p.pj.m, p.x, p.y, p.z, p.vx / l, p.vy / l, p.vz / l, p.pj, p.a); }
     for (const s of this.stuck) { if (s.u) { const r = s.u.yaw - s.yaw, c = Math.cos(r), n = Math.sin(r), X = s.u.X; put(s.m, X[s.at] + s.ox * c + s.oz * n, X[s.at + 1] + s.oy, X[s.at + 2] - s.ox * n + s.oz * c, s.dx * c + s.dz * n, s.dy, -s.dx * n + s.dz * c, s.pj, s.a); } else put(s.m, s.x, s.y, s.z, s.dx, s.dy, s.dz, s.pj, s.a); }
     for (const k in this.im) { const m = this.im[k]; if (m.count || cnt[k]) { m.count = cnt[k]; m.visible = cnt[k] > 0; m.instanceMatrix.needsUpdate = true; } }
@@ -255,4 +260,4 @@ export class Battle {
   // ------------------------------------------------------ player control ----
   drive(u) { const p = u.player, a = p.point; if (u.type.support && p.lock?.alive) return p.lock; return { x: a.x, y: a.y, z: a.z, vx: 0, vz: 0, alive: true, type: p.lock?.alive ? p.lock.type : null, ...(p.lock?.alive ? { x: p.lock.x, y: p.lock.y, z: p.lock.z, vx: p.lock.vx, vz: p.lock.vz, hp: p.lock.hp, maxhp: p.lock.maxhp, team: p.lock.team } : {}) }; }
 }
-const E1 = new THREE.Euler(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M1 = new THREE.Matrix4(), V1 = V3(), S1 = V3(), X1 = V3(1, 0, 0), Y1 = V3(0, 1, 0), Z1 = V3(0, 0, 1);
+const NEAR = [], E1 = new THREE.Euler(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M1 = new THREE.Matrix4(), V1 = V3(), S1 = V3(), X1 = V3(1, 0, 0), Y1 = V3(0, 1, 0), Z1 = V3(0, 0, 1);

@@ -18,7 +18,11 @@ export function rng(seed) { let s = seed >>> 0 || 1; return () => { s = s + 0x6D
 
 const spow = (c, e) => Math.sign(c) * Math.pow(Math.abs(c), e);
 
+// While Geo.lod is set, primitives use fewer segments and tiny parts are left
+// out. Crowds far from the camera are drawn with these versions.
+const few = (n, lo) => Geo.lod ? Math.max(lo, Math.round(n * .42)) : n;
 export class Geo {
+  static lod = false;
   constructor() {
     this.P = []; this.N = []; this.C = []; this.S = []; this.A = []; this.I = [];
     this.m = new THREE.Matrix4(); this.stack = [];
@@ -49,6 +53,7 @@ export class Geo {
   // ---- emit: faces with crease-angle smoothing ----------------------------
   emit(pts, faces, crease = 48, colorFn = null, specFn = null) {
     const w = pts.map(p => new V(p[0], p[1], p[2]).applyMatrix4(this.m));
+    if (Geo.lod) { const lo = new V(1e9, 1e9, 1e9), hi = new V(-1e9, -1e9, -1e9); for (const p of w) { lo.min(p); hi.max(p); } hi.sub(lo); if (Math.max(hi.x, hi.y, hi.z) < .085) return this; }
     // Every primitive is a closed solid, so its signed volume tells us whether
     // the faces wind outwards. Fix them up here instead of trusting each caller.
     const mid = new V(); for (const p of w) mid.add(p); mid.divideScalar(w.length);
@@ -104,6 +109,7 @@ export class Geo {
   }
   // Vertical loft. rings: [y, rx, rz, cx=0, cz=0, exp=2]. exp > 2 squares it off.
   loft(rings, { seg = 12, crease = 60, cap0 = true, cap1 = true, colorFn } = {}) {
+    seg = few(seg, 5); if (Geo.lod && rings.length > 5) rings = rings.filter((_, i) => i % 2 === 0 || i === rings.length - 1);
     const R = rings.map(([y, rx, rz, cx = 0, cz = 0, e = 2]) => {
       const a = [];
       for (let i = 0; i < seg; i++) { const t = i / seg * TAU; a.push([cx + spow(Math.sin(t), 2 / e) * rx, y, cz + spow(Math.cos(t), 2 / e) * rz]); }
@@ -113,6 +119,7 @@ export class Geo {
   }
   // Same, but a thin double-sided shell over an arc (skirts, robes, collars).
   shell(rings, { seg = 12, arc = [0, TAU], crease = 60, t = .014 } = {}) {
+    seg = few(seg, 5);
     const full = Math.abs(arc[1] - arc[0] - TAU) < 1e-4, cols = [];
     const pt = ([y, rx, rz, cx = 0, cz = 0, e = 2], q, k) => [cx + spow(Math.sin(q), 2 / e) * (rx - k), y, cz + spow(Math.cos(q), 2 / e) * (rz - k)];
     for (let i = 0; i <= seg; i++) {
@@ -123,6 +130,7 @@ export class Geo {
   }
   // Tube along points, radius per point; r may be [rx, ry].
   tube(points, radii, { seg = 8, crease = 60, cap = true, colorFn, up = [0, 0, 1], e = 2 } = {}) {
+    seg = few(seg, 4);
     const ps = points.map(p => new V(...p)), n = ps.length, R = [];
     let ref = new V(...up);
     for (let i = 0; i < n; i++) {
@@ -153,6 +161,7 @@ export class Geo {
   // Chamfered box centred at x,y,z. b = chamfer; tx/tz scale the top.
   box(x, y, z, w, h, d, b = .012, { tx = 1, tz = 1, ox = 0, oz = 0, crease = 30 } = {}) {
     b = Math.min(b, w * .45, h * .45, d * .45);
+    if (Geo.lod) { const q = (yy, W, D, cx, cz) => [[W, D], [W, -D], [-W, -D], [-W, D]].map(([a, c]) => [x + cx + a / 2, y + yy, z + cz + c / 2]); return this.skinRings([q(-h / 2, w, d, 0, 0), q(h / 2, w * tx, d * tz, ox, oz)], { crease }); }
     const r = (yy, W, D, cx, cz, c) => {
       const X = W / 2, Z = D / 2;
       return [[X - c, Z], [X, Z - c], [X, -Z + c], [X - c, -Z], [-X + c, -Z], [-X, -Z + c], [-X, Z - c], [-X + c, Z]].map(([a, q]) => [x + cx + a, y + yy, z + cz + q]);
@@ -165,13 +174,14 @@ export class Geo {
   }
   cyl(x, y, z, r0, r1, h, { seg = 12, axis = 'y', b = 0, crease = 40 } = {}) {
     this.push(x, y, z, axis === 'z' ? Math.PI / 2 : 0, 0, axis === 'x' ? Math.PI / 2 : 0);
-    const H = h / 2;
+    const H = h / 2; if (Geo.lod) b = 0;
     const p = b ? [[r0 - b, -H], [r0, -H + b], [r1, H - b], [r1 - b, H]] : [[r0, -H], [r1, H]];
     this.lathe(p, seg, { crease }); return this.pop();
   }
   // Flat outline (counter-clockwise in xy) extruded in z, with a chamfer/edge.
   // edge: 0 = plain slab, >0 = bevel width; blade-like shapes use a big bevel.
   slab(outline, d, { b = 0, crease = 25, bend = 0 } = {}) {
+    if (Geo.lod) b = 0;
     let cx = 0, cy = 0; for (const p of outline) { cx += p[0]; cy += p[1]; } cx /= outline.length; cy /= outline.length;
     let area = 0; outline.forEach((p, i) => { const q = outline[(i + 1) % outline.length]; area += p[0] * q[1] - q[0] * p[1]; });
     const o = area < 0 ? [...outline].reverse() : outline;
@@ -191,12 +201,14 @@ export class Geo {
   }
   // Bent panel on a cylinder in front (+z) of the origin: shields, visors.
   curved(w, h, depth, R, { seg = 8, rows = 1, profile = null, crease = 40 } = {}) {
+    seg = few(seg, 3);
     const cols = [];
     const pt = (r, i, j) => { const t = j / rows, q = (i / seg - .5) * w * (profile ? profile(t) : 1) / R; return [Math.sin(q) * r, (t - .5) * h, Math.cos(q) * r - R]; };
     for (let i = 0; i <= seg; i++) { const c = []; for (let j = 0; j <= rows; j++) c.push(pt(R + depth, i, j)); for (let j = rows; j >= 0; j--) c.push(pt(R, i, j)); cols.push(c); }
     return this.skinRings(cols, { crease });
   }
   torus(x, y, z, R, r, { seg = 20, tube = 6, axis = 'y', arc = TAU, sx = 1 } = {}) {
+    seg = few(seg, 7); tube = few(tube, 3);
     this.push(x, y, z, axis === 'z' ? Math.PI / 2 : 0, 0, axis === 'x' ? Math.PI / 2 : 0);
     const full = arc === TAU, rings = [];
     for (let i = 0; i <= seg; i++) { const a = i / seg * arc, o = []; for (let k = 0; k < tube; k++) { const b = k / tube * TAU; o.push([Math.sin(a) * (R + Math.cos(b) * r) * sx, Math.sin(b) * r, Math.cos(a) * (R + Math.cos(b) * r)]); } rings.push(o); }

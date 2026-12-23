@@ -9,8 +9,8 @@ import { horseJ, elephantJ } from './machines.js';
 import { GearInfo } from './gear.js';
 
 const { TSL } = THREE;
-export const BONES = 30, STRIDE = 92, PER_ROW = 11, CAP = 770;
-const W = STRIDE * PER_ROW, H = CAP / PER_ROW;
+export const BONES = 30, STRIDE = 92, PER_ROW = 11, CAP = 2310; // slots; the texture starts at a third of this and grows on demand
+const W = STRIDE * PER_ROW, CAP0 = 770;
 
 // ---- particle layout ----
 export const P = { pelvis: 0, chest: 1, head: 2, shL: 3, shR: 4, elL: 5, elR: 6, haL: 7, haR: 8, hipL: 9, hipR: 10, knL: 11, knR: 12, ftL: 13, ftR: 14, grip: 15, tip: 16, ogrip: 17, otip: 18, cape: 19, F: 20, R: 21, N: 22, H: 23, kn: 24, hf: 28, tail: 32, trunk: 33 };
@@ -65,10 +65,14 @@ const D = { uaL: unit(J.shL, J.elL), uaR: unit(J.shR, J.elR), faL: unit(J.elL, J
 export class UnitRenderer {
   constructor(scene, { shadows = true } = {}) {
     this.scene = scene; this.shadows = shadows;
-    this.data = new Float32Array(W * H * 4);
-    this.tex = new THREE.DataTexture(this.data, W, H, THREE.RGBAFormat, THREE.FloatType);
-    this.tex.needsUpdate = true; this.free = []; for (let i = CAP - 1; i >= 0; i--) this.free.push(i);
+    this.free = []; this.cap = 0; this.grow(CAP0); this.lodDist = 30;
     this.batches = new Map(); this.mat = this.material(); this.dirty = true;
+  }
+  grow(n) {
+    const old = this.data; this.data = new Float32Array(W * (n / PER_ROW) * 4); if (old) this.data.set(old);
+    this.tex?.dispose(); this.tex = new THREE.DataTexture(this.data, W, n / PER_ROW, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
+    const add = []; for (let i = n - 1; i >= this.cap; i--) add.push(i); this.free = add.concat(this.free); this.cap = n;
+    if (this.mat) { this.mat.dispose(); this.mat = this.material(); for (const b of this.batches.values()) for (const t of b.tiers) t.mesh.material = this.mat; }
   }
   material() {
     const { Fn, attribute, textureLoad, ivec2, int, float, vec3, vec4, mix, dot, positionGeometry, normalGeometry, varyingProperty, cameraViewMatrix, normalize, fract, step, smoothstep, cameraPosition, positionWorld, max } = TSL;
@@ -99,33 +103,36 @@ export class UnitRenderer {
     m.emissiveNode = col.mul(aux.w.mul(float(1).sub(isTread)).mul(1.7)).mul(float(1).sub(v1.x)).add(burnt.mul(rim).mul(.45)).add(vec3(1, .22, .03).mul(v1.z)).add(vec3(1, .8, .6).mul(v0.w.mul(.22)));
     return m;
   }
-  batch(type) {
-    let b = this.batches.get(type.id); if (b) return b;
-    const src = type.geometry(), g = new THREE.BufferGeometry(); for (const k in src.attributes) g.setAttribute(k, src.attributes[k]); g.setIndex(src.index); g.boundingSphere = src.boundingSphere;
-    b = { g, slots: [], mesh: null, cap: 0 }; this.batches.set(type.id, b);
-    const mesh = b.mesh = new THREE.Mesh(g, this.mat); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = this.shadows; mesh.count = 0; mesh.visible = false;
-    this.resize(b, 16); this.scene.add(mesh); return b;
+  batch(type) { // two tiers per unit type: full detail, and a light one for the distance
+    let b = this.batches.get(type.id); if (b) return b; b = { units: [], tiers: [] }; this.batches.set(type.id, b);
+    for (const lod of [false, true]) {
+      const mesh = new THREE.Mesh(type.geometry(lod), this.mat); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = this.shadows; mesh.count = 0; mesh.visible = false;
+      const t = { mesh, cap: 0, n: 0, attr: null }; this.resize(t, 16); this.scene.add(mesh); b.tiers.push(t);
+    }
+    return b;
   }
-  resize(b, n) {
-    b.cap = n;
-    // a new geometry object, because a live buffer cannot change length
-    const g = new THREE.BufferGeometry(); for (const k in b.g.attributes) if (k !== 'iSlot') g.setAttribute(k, b.g.attributes[k]); g.setIndex(b.g.index); g.boundingSphere = b.g.boundingSphere;
-    g.setAttribute('iSlot', b.attr = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)); b.g = g; b.mesh.geometry = g;
+  resize(t, n) { // a new geometry object, because a live buffer cannot change length
+    const o = t.mesh.geometry, g = new THREE.BufferGeometry(); for (const k in o.attributes) if (k !== 'iSlot') g.setAttribute(k, o.attributes[k]); g.setIndex(o.index); g.boundingSphere = o.boundingSphere;
+    const old = t.attr?.array; g.setAttribute('iSlot', t.attr = new THREE.InstancedBufferAttribute(new Float32Array(n), 1)); if (old) t.attr.array.set(old); t.cap = n; t.mesh.geometry = g;
   }
   add(u) {
-    if (!this.free.length) return false; u.slot = this.free.pop(); const b = this.batch(u.type); b.slots.push(u.slot); u.batch = b;
-    this.data.fill(0, this.off(u.slot), this.off(u.slot) + STRIDE * 4); b.dirty = true; return true;
+    if (!this.free.length) { if (this.cap >= CAP) return false; this.grow(CAP); } u.slot = this.free.pop(); const b = this.batch(u.type); b.units.push(u); u.batch = b;
+    this.data.fill(0, this.off(u.slot), this.off(u.slot) + STRIDE * 4); return true;
   }
-  remove(u) { if (u.slot < 0) return; const b = u.batch, i = b.slots.indexOf(u.slot); if (i >= 0) b.slots.splice(i, 1); this.free.push(u.slot); u.slot = -1; b.dirty = true; }
+  remove(u) { if (u.slot < 0) return; const l = u.batch.units, i = l.indexOf(u); if (i >= 0) { l[i] = l[l.length - 1]; l.pop(); } this.free.push(u.slot); u.slot = -1; }
   off(slot) { return ((slot / PER_ROW | 0) * W + (slot % PER_ROW) * STRIDE) * 4; }
-  sync() {
-    for (const b of this.batches.values()) if (b.dirty) {
-      if (b.slots.length > b.cap) this.resize(b, Math.max(b.slots.length, b.cap * 2));
-      b.attr.array.set(b.slots); b.attr.needsUpdate = true; b.mesh.count = b.slots.length; b.mesh.visible = b.slots.length > 0; b.dirty = false;
+  sync(eye) {
+    const L = this.lodDist;
+    for (const b of this.batches.values()) {
+      const [A, B] = b.tiers; A.n = B.n = 0;
+      for (const u of b.units) { let t = A; if (eye) { const dx = u.x - eye.x, dy = u.y - eye.y, dz = u.z - eye.z, d = L * Math.sqrt(u.s) * (u.type.human && !u.type.machine ? 1 : 1.7); if (dx * dx + dy * dy + dz * dz > d * d) t = B; } if (t.n >= t.cap) this.resize(t, t.cap * 2); t.attr.array[t.n++] = u.slot; }
+      for (const t of b.tiers) { if (t.n) t.attr.needsUpdate = true; t.mesh.count = t.n; t.mesh.visible = t.n > 0; }
     }
     this.tex.needsUpdate = true;
   }
 }
+// Moves an already written body without re-posing it (crowd updates).
+export function shiftBones(R, u, dx, dy, dz) { const D = R.data, o = R.off(u.slot); for (let b = 0; b < BONES; b++) { const k = o + b * 12; D[k + 3] += dx; D[k + 7] += dy; D[k + 11] += dz; } }
 
 // ------------------------------------------------------------- posing -----
 const key = (a, ks) => { // ks: [t, x, y, z, dx, dy, dz] keyframes, eased

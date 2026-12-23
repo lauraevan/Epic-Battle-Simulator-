@@ -3,7 +3,7 @@
 A 3D physics battle sandbox for the browser. Build an army, press Start, watch it go wrong.
 
 - 60 units in 8 groups: Rome, Medieval, Vikings, Far East, Gunpowder, Modern Army, Vehicles, Legends
-- Campaign (24 battles with star ratings), Survival (endless waves with upgrades), Sandbox (no limits, five maps)
+- Campaign (24 battles with star ratings), Survival (endless waves with upgrades), Sandbox (no budget, up to 2,000 troops, five maps)
 - Take control of any unit in third person, from a peasant to a tank or helicopter
 - Active ragdolls, deformable terrain, falling trees, vehicles that blow into pieces
 - WebGPU, with WebGL 2 as the fallback

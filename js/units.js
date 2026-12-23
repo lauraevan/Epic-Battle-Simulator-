@@ -103,14 +103,14 @@ for (const t of list) {
   t.atkT = t.ranged ? { throw: .75, bow: 1.15, staff: .8 }[t.style] || .3 : Math.min(.95 * Math.sqrt(t.s), t.cd * .92);
   t.stiff = t.robot ? 1.6 : 1; if (!t.ranged) t.reachT = t.reach * (t.s > 1.5 ? t.s * .8 : t.s);
   t.weaponTip = (GearInfo[t.weapon]?.tip || .6) * (t.gearScale || 1);
-  t.geometry = () => {
-    if (t._g) return t._g; const g = new Geo();
+  t.geometry = (lod = false) => {
+    const k = lod ? '_l' : '_g'; if (t[k]) return t[k]; Geo.lod = lod; const g = new Geo();
     if (t.look) buildHuman(g, t.look);
     if (t.weapon) { g.bone(B.weapon); Gear[t.weapon](g); }
     if (t.off) { g.bone(B.off); Gear[t.off](g); }
     if (t.mount?.kind === 'horse') buildHorse(g, t.look.horse); if (t.mount?.kind === 'elephant') buildElephant(g);
     if (t.machine) Machines[t.machine](g);
-    return t._g = g.build();
+    Geo.lod = false; return t[k] = g.build();
   };
 }
 // Strength factors fitted by simulating every unit against equal-cost armies.
